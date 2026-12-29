@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#101f28" />
+  <meta name="description" content="Convierte una locución de audio en un vídeo animado con la mascota 3D de eXeLearning directamente en el navegador." />
+  <title>X Studio · Mascota parlante 3.0 (3D)</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./assets/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
+  <link rel="stylesheet" href="./src/styles/app.css" />
+</head>
+<body>
+  <a href="#preview-section" class="skip-link" data-i18n="skipToPreview">Saltar a la vista previa y exportación</a>
+
+  <header role="banner">
+    <div class="header-brand">
+      <h1 data-i18n="appTitle">✦ X Studio · Mascota parlante 3.0 (3D)</h1>
+      <p data-i18n="appSubtitle">De una locución a un vídeo animado en 3D · Estilo eXeLearning</p>
+    </div>
+    <div class="header-meta">
+      <span class="privacy-pill" data-i18n="privacyBadge">🔒 100 % local en tu navegador · El audio nunca se sube a ningún servidor</span>
+      <div class="lang-picker">
+        <label for="uiLang" data-i18n="uiLangLabel">Idioma de la interfaz</label>
+        <select id="uiLang" aria-label="Idioma de la interfaz">
+          <option value="es">Castellano</option>
+          <option value="ca">Català</option>
+          <option value="eu">Euskara</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="controls-col">
+      <!-- 1. Audio & Script -->
+      <section class="panel" aria-labelledby="h-audio">
+        <h2 id="h-audio" data-i18n="secAudio">1 · Audio y guion</h2>
+
+        <label for="file" data-i18n="audioFileLabel">Locución (MP3, WAV, M4A, OGG…)</label>
+        <input id="file" type="file" accept="audio/*" />
+
+        <label for="lang" data-i18n="asrLangLabel">Idioma de transcripción</label>
+        <select id="lang">
+          <option value="spanish" data-i18n="langEs">Castellano</option>
+          <option value="catalan" data-i18n="langCa">Catalán</option>
+          <option value="basque" data-i18n="langEu">Euskera</option>
+          <option value="english" data-i18n="langEn">Inglés</option>
+          <option value="" data-i18n="langAuto">Automático</option>
+        </select>
+
+        <div class="btn-row">
+          <button id="asr" type="button" class="secondary" disabled data-i18n="btnWhisper">Transcribir con Whisper</button>
+        </div>
+        <small data-i18n="whisperHint">Opcional: descarga inicial del modelo desde Internet. Todo se procesa localmente en el navegador; puede tardar unos minutos.</small>
+
+        <label for="script" data-i18n="scriptLabel">Texto de la locución (opcional)</label>
+        <textarea id="script" data-i18n-placeholder="scriptPlaceholder" placeholder="Pega el guion o genera una transcripción…"></textarea>
+
+        <div class="btn-row">
+          <button id="align" type="button" class="secondary" disabled data-i18n="btnAlign">Aplicar guion</button>
+          <button id="exportSrt" type="button" class="secondary" disabled data-i18n="btnExportSrt">Descargar SRT</button>
+          <button id="exportVtt" type="button" class="secondary" disabled data-i18n="btnExportVtt">Descargar VTT</button>
+        </div>
+      </section>
+
+      <!-- 2. Mascot 3D, Design & PiP -->
+      <section class="panel" aria-labelledby="h-design">
+        <h2 id="h-design" data-i18n="secDesign">2 · Mascota 3D, diseño y PiP</h2>
+
+        <label for="template" data-i18n="templateLabel">Plantilla de videotutorial eXeLearning</label>
+        <select id="template">
+          <option value="custom" data-i18n="tplCustom">Personalizada</option>
+          <option value="intro" data-i18n="tplIntro">Introducción (centrada y alegre)</option>
+          <option value="step" data-i18n="tplStep">Paso a paso (PiP esquina inferior derecha)</option>
+          <option value="outro" data-i18n="tplOutro">Conclusión (centrada con créditos)</option>
+        </select>
+
+        <div class="btn-row">
+          <button id="mascotOnlyBtn" type="button" class="secondary" aria-pressed="false" data-i18n="btnMascotOnly">Solo mascota (transparente)</button>
+        </div>
+
+        <label for="bg" data-i18n="bgLabel">Fondo</label>
+        <select id="bg">
+          <option value="dark" data-i18n="bgDark">Oscuro eXeLearning</option>
+          <option value="light" data-i18n="bgLight">Blanco turquesa</option>
+          <option value="slate" data-i18n="bgSlate">Pizarra docente eXeLearning</option>
+          <option value="green" data-i18n="bgGreen">Verde croma exacto (#00FF00)</option>
+          <option value="alpha" data-i18n="bgAlpha">Transparente (WebM alfa / PNG ZIP / ProRes)</option>
+        </select>
+
+        <div class="row-2">
+          <div>
+            <label for="size" data-i18n="sizeLabel">Formato / resolución</label>
+            <select id="size">
+              <option value="1920,1080" data-i18n="size1080">1920 × 1080 (Full HD 16:9)</option>
+              <option value="1280,720" data-i18n="size720">1280 × 720 (HD 16:9)</option>
+              <option value="1080,1080" data-i18n="sizeSquare">1080 × 1080 (Cuadrado 1:1)</option>
+              <option value="1080,1920" data-i18n="sizeVertical">1080 × 1920 (Vertical 9:16)</option>
+              <option value="custom" data-i18n="sizeCustom">Tamaño personalizado…</option>
+            </select>
+          </div>
+          <div>
+            <label for="quality3d" data-i18n="quality3dLabel">Calidad 3D (rendimiento)</label>
+            <select id="quality3d">
+              <option value="low" data-i18n="qLow">Baja (Chromebook / ahorro)</option>
+              <option value="medium" selected data-i18n="qMed">Media (equilibrada 30–60 fps)</option>
+              <option value="high" data-i18n="qHigh">Alta (máximo detalle 3D)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="customSizeRow" class="row-2 hidden">
+          <div>
+            <label for="customW" data-i18n="customWidth">Ancho (px)</label>
+            <input id="customW" type="number" min="256" max="3840" step="2" value="1920" />
+          </div>
+          <div>
+            <label for="customH" data-i18n="customHeight">Alto (px)</label>
+            <input id="customH" type="number" min="256" max="3840" step="2" value="1080" />
+          </div>
+        </div>
+
+        <label for="scale" class="range-label">
+          <span data-i18n="scaleLabel">Tamaño de mascota</span>
+          <span id="scaleVal" class="range-val">62 %</span>
+        </label>
+        <input id="scale" type="range" min="18" max="88" value="62" />
+
+        <label for="motion" class="range-label">
+          <span data-i18n="motionLabel">Intensidad de movimiento</span>
+          <span id="motionVal" class="range-val">30 %</span>
+        </label>
+        <input id="motion" type="range" min="0" max="100" value="30" />
+
+        <label for="express" class="range-label">
+          <span data-i18n="expressLabel">Expresividad facial</span>
+          <span id="expressVal" class="range-val">65 %</span>
+        </label>
+        <input id="express" type="range" min="0" max="100" value="65" />
+
+        <label for="emotion" data-i18n="emotionLabel">Modo de expresión</label>
+        <select id="emotion">
+          <option value="auto" data-i18n="emoAuto">Automático según locución</option>
+          <option value="neutral" data-i18n="emoNeutral">Sereno / atención</option>
+          <option value="happy" data-i18n="emoHappy">Alegre</option>
+          <option value="question" data-i18n="emoQuestion">Curiosidad</option>
+          <option value="think" data-i18n="emoThink">Reflexión</option>
+          <option value="surprise" data-i18n="emoSurprise">Sorpresa</option>
+        </select>
+
+        <label class="inline-check" for="demo">
+          <input id="demo" type="checkbox" />
+          <span data-i18n="demoLabel">Ensayar expresiones sin audio</span>
+        </label>
+
+        <label for="sens" class="range-label">
+          <span data-i18n="sensLabel">Sensibilidad de boca</span>
+          <span id="sensVal" class="range-val">100 %</span>
+        </label>
+        <input id="sens" type="range" min="50" max="180" value="100" />
+
+        <label for="pos" data-i18n="posLabel">Posición (PiP)</label>
+        <select id="pos">
+          <option value="center" data-i18n="posCenter">Centro</option>
+          <option value="left" data-i18n="posLeft">Izquierda</option>
+          <option value="right" data-i18n="posRight">Derecha</option>
+          <option value="third-left" data-i18n="posThirdL">Tercio izquierdo</option>
+          <option value="third-right" data-i18n="posThirdR">Tercio derecho</option>
+          <option value="top-left" data-i18n="posTL">Esquina superior izquierda</option>
+          <option value="top-right" data-i18n="posTR">Esquina superior derecha</option>
+          <option value="bottom-left" data-i18n="posBL">Esquina inferior izquierda</option>
+          <option value="bottom-right" data-i18n="posBR">Esquina inferior derecha</option>
+        </select>
+
+        <details class="sub-group">
+          <summary data-i18n="pipSummary">Ajustes PiP (márgenes, sombra, recorte)</summary>
+          <div class="row-2">
+            <div>
+              <label for="marginX" class="range-label">
+                <span data-i18n="marginXLabel">Margen horizontal</span>
+                <span id="marginXVal" class="range-val">6 %</span>
+              </label>
+              <input id="marginX" type="range" min="0" max="25" value="6" />
+            </div>
+            <div>
+              <label for="marginY" class="range-label">
+                <span data-i18n="marginYLabel">Margen vertical</span>
+                <span id="marginYVal" class="range-val">6 %</span>
+              </label>
+              <input id="marginY" type="range" min="0" max="25" value="6" />
+            </div>
+          </div>
+
+          <label for="shadow" class="range-label">
+            <span data-i18n="shadowLabel">Sombra paralela (PiP)</span>
+            <span id="shadowVal" class="range-val">35 %</span>
+          </label>
+          <input id="shadow" type="range" min="0" max="100" value="35" />
+
+          <label class="inline-check" for="tightCrop">
+            <input id="tightCrop" type="checkbox" />
+            <span data-i18n="tightCropLabel">Recorte ajustado a la mascota</span>
+          </label>
+        </details>
+      </section>
+
+      <!-- 3. Subtitles & Brand Overlays -->
+      <section class="panel" aria-labelledby="h-overlays">
+        <h2 id="h-overlays" data-i18n="secOverlays">3 · Subtítulos y marca eXeLearning</h2>
+
+        <label class="inline-check" for="subs">
+          <input id="subs" type="checkbox" />
+          <span data-i18n="subsLabel">Mostrar subtítulos en el vídeo</span>
+        </label>
+
+        <details class="sub-group">
+          <summary data-i18n="subStyleSummary">Estilo de subtítulos y créditos</summary>
+          <div class="row-2">
+            <div>
+              <label for="subPos" data-i18n="subPosLabel">Posición de subtítulos</label>
+              <select id="subPos">
+                <option value="bottom" data-i18n="subBottom">Inferior</option>
+                <option value="top" data-i18n="subTop">Superior</option>
+              </select>
+            </div>
+            <div>
+              <label for="subColor" data-i18n="subColorLabel">Color de texto</label>
+              <input id="subColor" type="color" value="#ffffff" />
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div>
+              <label for="subSize" class="range-label">
+                <span data-i18n="subSizeLabel">Tamaño de subtítulos</span>
+                <span id="subSizeVal" class="range-val">100 %</span>
+              </label>
+              <input id="subSize" type="range" min="65" max="150" value="100" />
+            </div>
+            <div>
+              <label for="subBgOpacity" class="range-label">
+                <span data-i18n="subBgOpacityLabel">Opacidad de caja</span>
+                <span id="subBgOpacityVal" class="range-val">86 %</span>
+              </label>
+              <input id="subBgOpacity" type="range" min="0" max="100" value="86" />
+            </div>
+          </div>
+
+          <label class="inline-check" for="brandBadge">
+            <input id="brandBadge" type="checkbox" />
+            <span data-i18n="brandBadgeLabel">Mostrar distintivo ✦ eXeLearning</span>
+          </label>
+
+          <label class="inline-check" for="creditsEnabled">
+            <input id="creditsEnabled" type="checkbox" />
+            <span data-i18n="creditsLabel">Mostrar rótulo / créditos</span>
+          </label>
+          <input id="creditsText" type="text" data-i18n-placeholder="creditsPlaceholder" placeholder="Ej.: Prof. Ana López · Tutorial eXeLearning" aria-label="Texto de créditos" />
+        </details>
+      </section>
+
+      <!-- 4. Project JSON & Preferences -->
+      <section class="panel" aria-labelledby="h-project">
+        <h2 id="h-project" data-i18n="secProject">4 · Proyecto y preferencias</h2>
+        <div class="btn-row">
+          <button id="saveProject" type="button" class="secondary" data-i18n="btnSaveProject">Guardar proyecto (JSON)</button>
+          <button id="loadProjectBtn" type="button" class="secondary" data-i18n="btnLoadProject">Cargar proyecto</button>
+          <button id="resetPrefs" type="button" class="secondary" data-i18n="btnResetPrefs">Restablecer ajustes</button>
+          <input id="loadProjectFile" type="file" accept="application/json,.json" class="hidden" aria-hidden="true" tabindex="-1" />
+        </div>
+      </section>
+    </div>
+
+    <!-- 5. 3D Preview & Export -->
+    <section id="preview-section" class="panel preview-col" aria-labelledby="h-preview">
+      <h2 id="h-preview" data-i18n="secPreview">5 · Vista previa 3D y exportación</h2>
+
+      <div id="canvasWrap" class="canvas-wrap">
+        <canvas id="canvas" width="1920" height="1080" role="img" aria-label="Vista previa animada de la mascota 3D"></canvas>
+      </div>
+      <div class="preview-meta">
+        <span id="metaRes">1920 × 1080</span>
+        <span id="metaMood">neutral</span>
+        <span id="metaFps">60 fps</span>
+      </div>
+
+      <audio id="audio" controls></audio>
+
+      <div class="btn-row">
+        <button id="play" type="button" disabled data-i18n="btnPlay">Reproducir / pausar</button>
+        <button id="export" type="button" disabled data-i18n="btnExport">Generar vídeo</button>
+        <button id="stop" type="button" class="secondary" disabled data-i18n="btnStop">Cancelar</button>
+      </div>
+
+      <div class="row-2">
+        <div>
+          <label for="exportQuality" data-i18n="exportPresetLabel">Calidad de exportación</label>
+          <select id="exportQuality">
+            <option value="draft" data-i18n="epDraft">Borrador (720p · bitrate bajo)</option>
+            <option value="standard" selected data-i18n="epStandard">Estándar (1080p · equilibrada)</option>
+            <option value="high" data-i18n="epHigh">Alta (1080p · bitrate alto)</option>
+            <option value="max" data-i18n="epMax">Máxima (alta fidelidad)</option>
+          </select>
+        </div>
+        <div>
+          <label for="exportFps" data-i18n="fpsLabel">Fotogramas por segundo (FPS)</label>
+          <select id="exportFps">
+            <option value="24">24 fps</option>
+            <option value="30" selected>30 fps</option>
+            <option value="60">60 fps</option>
+          </select>
+        </div>
+      </div>
+
+      <label for="format" data-i18n="formatLabel">Formato de exportación</label>
+      <select id="format">
+        <option value="webm" data-i18n="fmtWebm">WebM (VP9/VP8 · offline o con alfa)</option>
+        <option value="mp4" data-i18n="fmtMp4">MP4 (H.264 · WebCodecs offline / nativo)</option>
+        <option value="png-zip" data-i18n="fmtPngZip">Secuencia PNG con alfa (ZIP · Premiere/Resolve/Kdenlive)</option>
+        <option value="mp4-ffmpeg" data-i18n="fmtMp4Ffmpeg">MP4 fiable H.264 (ffmpeg.wasm · descarga motor)</option>
+        <option value="webm-alpha-ffmpeg" data-i18n="fmtWebmFfmpeg">WebM VP9 con alfa offline (ffmpeg.wasm)</option>
+        <option value="prores-ffmpeg" data-i18n="fmtProresFfmpeg">ProRes 4444 .MOV con alfa (ffmpeg.wasm · clips cortos)</option>
+      </select>
+
+      <progress id="progress" max="1" value="0" aria-label="Progreso de reproducción y exportación"></progress>
+      <p id="status" role="status" aria-live="polite">Carga un audio o activa «Ensayar expresiones sin audio» para comenzar.</p>
+      <div id="download"></div>
+
+      <small data-i18n="footerNote">
+        Motor facial 3D WebGL con ojos y boca independientes (8 visemas: A, E, I, O, U, M/B/P, F/V y reposo). Exportación offline fotograma a fotograma (WebCodecs, PNG ZIP y ffmpeg.wasm) sin depender de mantener la pestaña activa; en WebM con alfa nativo del navegador se usa grabación en tiempo real.
+      </small>
+    </section>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
