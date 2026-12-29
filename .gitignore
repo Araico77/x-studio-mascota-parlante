@@ -1,0 +1,13 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Logs & temp exports
+*.log
+*.tmp
+compare_2d_3d.html
+dist/
+node_modules/
