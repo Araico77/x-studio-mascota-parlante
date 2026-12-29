@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xstudio-mascota3d-v3.1.1';
+const CACHE_NAME = 'xstudio-mascota3d-v3.2.0';
 
 const CORE_ASSETS = [
   './',

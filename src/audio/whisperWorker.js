@@ -3,7 +3,7 @@ let jobSeq = 0;
 
 function getWorker() {
   if (!workerInstance) {
-    workerInstance = new Worker(new URL('./whisper.worker.js', import.meta.url), {
+    workerInstance = new Worker(new URL('./whisper.worker.js?v=320', import.meta.url), {
       type: 'module',
     });
   }
@@ -62,6 +62,7 @@ export async function transcribeWithWhisper(audioBuffer, language, onProgress, s
       } else if (data.type === 'partial') {
         onProgress?.({
           stage: 'partial',
+          backend: data.backend,
           progress: data.progress,
           chunkIndex: data.chunkIndex,
           totalChunks: data.totalChunks,
@@ -70,7 +71,7 @@ export async function transcribeWithWhisper(audioBuffer, language, onProgress, s
         });
       } else if (data.type === 'done') {
         cleanup();
-        resolve({ text: data.text, segments: data.segments });
+        resolve({ text: data.text, segments: data.segments, backend: data.backend });
       } else if (data.type === 'error') {
         cleanup();
         reject(new Error(data.message));

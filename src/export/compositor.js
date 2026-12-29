@@ -109,6 +109,62 @@ function getCachedBackground(bg, width, height) {
 }
 
 /**
+ * Compute mascot draw height, WebGL stage size, center (cx, cy), and shadow geometry
+ * shared identically by both Direct-DOM live preview and offline 2D video export.
+ */
+export function computeMascotLayout(width, height, state, isCropped = false) {
+  const drawHeight = isCropped ? height * 0.92 : height * (state.scale / 100);
+  const stageDrawSize = drawHeight / 0.841;
+
+  let cx = width * 0.5;
+  let cy = height * 0.5;
+  if (!isCropped) {
+    const marginX = (state.marginX ?? 6) / 100;
+    const marginY = (state.marginY ?? 6) / 100;
+    const anchor = getPositionAnchor(state.pos, marginX, marginY);
+    const halfW = (drawHeight * ORIGINAL_ASPECT) * 0.5;
+    const halfH = drawHeight * 0.5;
+    if (anchor.mode === 'center') {
+      cx = width * anchor.ax + (marginX - 0.06) * width * (anchor.ax < 0.5 ? 1 : anchor.ax > 0.5 ? -1 : 0);
+      cy = height * anchor.ay;
+    } else if (anchor.mode === 'edge-tl') {
+      cx = width * anchor.ax + halfW;
+      cy = height * anchor.ay + halfH;
+    } else if (anchor.mode === 'edge-tr') {
+      cx = width * anchor.ax - halfW;
+      cy = height * anchor.ay + halfH;
+    } else if (anchor.mode === 'edge-bl') {
+      cx = width * anchor.ax + halfW;
+      cy = height * anchor.ay - halfH;
+    } else if (anchor.mode === 'edge-br') {
+      cx = width * anchor.ax - halfW;
+      cy = height * anchor.ay - halfH;
+    }
+  }
+
+  return { drawHeight, stageDrawSize, cx, cy };
+}
+
+/**
+ * Render only the 2D overlays (badge, credits, subtitles) onto a transparent overlay canvas.
+ * Used on-demand during direct-DOM live preview so idle/talking frames execute ZERO 2D canvas calls.
+ */
+export function drawOverlaysOnly(ctx, width, height, state, activeSegment, isCropped = false) {
+  ctx.clearRect(0, 0, width, height);
+  if (state.mascotOnly || isCropped) return;
+  const bg = state.bg;
+  if (state.brandBadge) {
+    drawBrandBadge(ctx, width, height, bg);
+  }
+  if (state.creditsEnabled && (state.creditsText || '').trim()) {
+    drawCreditsLowerThird(ctx, width, height, state.creditsText.trim(), bg);
+  }
+  if (state.subs && activeSegment && activeSegment.text) {
+    drawSubtitles(ctx, width, height, activeSegment.text, state);
+  }
+}
+
+/**
  * Composite a single frame onto a target 2D canvas context:
  * cached background (dark / light / slate / #00FF00 chroma / transparent alpha) ->
  * fast soft drop-shadow -> 3D mascot with PiP placement ->
@@ -135,37 +191,9 @@ export function compositeFrame({
   }
 
   // 2. Render 3D mascot frame at crisp resolution
-  const drawHeight = isCropped ? height * 0.92 : height * (state.scale / 100);
-  const stageDrawSize = drawHeight / 0.841;
+  const { drawHeight, stageDrawSize, cx, cy } = computeMascotLayout(width, height, state, isCropped);
   stage3d.ensureResolutionForHeight(stageDrawSize, isExport);
   const glCanvas = stage3d.renderFrame(rigParams);
-
-  // Compute mascot center (cx, cy) based on PiP preset & margins
-  let cx = width * 0.5;
-  let cy = height * 0.5;
-  if (!isCropped) {
-    const marginX = (state.marginX ?? 6) / 100;
-    const marginY = (state.marginY ?? 6) / 100;
-    const anchor = getPositionAnchor(state.pos, marginX, marginY);
-    const halfW = (drawHeight * ORIGINAL_ASPECT) * 0.5;
-    const halfH = drawHeight * 0.5;
-    if (anchor.mode === 'center') {
-      cx = width * anchor.ax + (marginX - 0.06) * width * (anchor.ax < 0.5 ? 1 : anchor.ax > 0.5 ? -1 : 0);
-      cy = height * anchor.ay;
-    } else if (anchor.mode === 'edge-tl') {
-      cx = width * anchor.ax + halfW;
-      cy = height * anchor.ay + halfH;
-    } else if (anchor.mode === 'edge-tr') {
-      cx = width * anchor.ax - halfW;
-      cy = height * anchor.ay + halfH;
-    } else if (anchor.mode === 'edge-bl') {
-      cx = width * anchor.ax + halfW;
-      cy = height * anchor.ay - halfH;
-    } else if (anchor.mode === 'edge-br') {
-      cx = width * anchor.ax - halfW;
-      cy = height * anchor.ay - halfH;
-    }
-  }
 
   // Ultra-fast soft ambient contact shadow (ZERO ctx.shadowBlur GPU stall!)
   const shadowStrength = bg === 'green' ? 0 : (state.shadow ?? 35) / 100;
@@ -197,7 +225,7 @@ export function compositeFrame({
     stageDrawSize
   );
 
-  // 3. Optional eXeLearning brand badge / credits (skipped in mascotOnly / tightCrop)
+  // 3. Optional eXeLearning brand badge / credits & subtitles (skipped in mascotOnly / tightCrop)
   if (!state.mascotOnly && !isCropped) {
     if (state.brandBadge) {
       drawBrandBadge(ctx, width, height, bg);
@@ -205,11 +233,9 @@ export function compositeFrame({
     if (state.creditsEnabled && (state.creditsText || '').trim()) {
       drawCreditsLowerThird(ctx, width, height, state.creditsText.trim(), bg);
     }
-  }
-
-  // 4. Optional customizable subtitles (skipped in mascotOnly / tightCrop)
-  if (state.subs && !state.mascotOnly && !isCropped && activeSegment && activeSegment.text) {
-    drawSubtitles(ctx, width, height, activeSegment.text, state);
+    if (state.subs && activeSegment && activeSegment.text) {
+      drawSubtitles(ctx, width, height, activeSegment.text, state);
+    }
   }
 
   ctx.restore();

@@ -9,7 +9,11 @@ import {
   generateVTT,
 } from './audio/scriptAligner.js';
 import { transcribeWithWhisper } from './audio/whisperWorker.js';
-import { compositeFrame, resolveOutputDimensions } from './export/compositor.js';
+import {
+  computeMascotLayout,
+  drawOverlaysOnly,
+  resolveOutputDimensions,
+} from './export/compositor.js';
 import { QUALITY_PRESETS, runExport } from './export/exportManager.js';
 import { setLanguage, t } from './i18n/index.js';
 import {
@@ -24,9 +28,12 @@ import {
 
 const $ = (id) => document.getElementById(id);
 
-const canvas = $('canvas');
-const ctx2d = canvas.getContext('2d', { alpha: true });
-const canvasWrap = $('canvasWrap');
+const previewStage = $('previewStage');
+const previewBg = $('previewBg');
+const previewShadow = $('previewShadow');
+const previewGlSlot = $('previewGlSlot');
+const overlayCanvas = $('overlayCanvas');
+const overlayCtx = overlayCanvas.getContext('2d', { alpha: true });
 const audioEl = $('audio');
 
 // Runtime state
@@ -49,6 +56,7 @@ let exportAbortController = null;
 let asrAbortController = null;
 let previewWidth = 960;
 let previewHeight = 540;
+let lastOverlayKey = '';
 
 // WCAG prefers-reduced-motion live query
 const reducedMotionMQ = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -132,22 +140,79 @@ function updateLockState() {
   audioEl.controls = !isExporting;
 }
 
-function syncCanvasDimensions() {
+/**
+ * Sync Direct-DOM live preview layers (CSS background, CSS shadow, direct WebGL slot,
+ * and on-demand 2D overlay canvas) with zero per-frame ctx2d.drawImage(glCanvas) overhead!
+ */
+function syncPreviewLayout() {
   const { width, height, isCropped } = resolveOutputDimensions(state);
-  // Keep live preview backing buffer lean (max 960px longest side) for silky 60fps on laptops/Chromebooks;
-  // video export always renders at the full target resolution (e.g. 1920x1080).
   const maxPreviewSide = state.quality3d === 'low' ? 640 : state.quality3d === 'high' ? 1120 : 960;
   const scale = Math.min(1, maxPreviewSide / Math.max(width, height));
   previewWidth = Math.max(160, Math.round((width * scale) / 2) * 2);
   previewHeight = Math.max(160, Math.round((height * scale) / 2) * 2);
 
-  if (canvas.width !== previewWidth || canvas.height !== previewHeight) {
-    canvas.width = previewWidth;
-    canvas.height = previewHeight;
-  }
+  // Aspect ratio of stage container
+  previewStage.style.setProperty('--ar', (width / height).toFixed(5));
+
+  // Pure CSS background class (0 GPU readback, 0 per-frame repaint)
   const effectiveBg = state.mascotOnly ? 'alpha' : state.bg;
-  canvasWrap.classList.toggle('alpha-grid', effectiveBg === 'alpha');
+  previewBg.className = `preview-bg bg-${effectiveBg}`;
+
+  // Compute exact shared mascot layout (identical math to offline export!)
+  const { drawHeight, stageDrawSize, cx, cy } = computeMascotLayout(width, height, state, isCropped);
+
+  // Position direct-DOM WebGL canvas slot in % coordinates
+  previewGlSlot.style.left = `${((cx - stageDrawSize * 0.5) / width) * 100}%`;
+  previewGlSlot.style.top = `${((cy - stageDrawSize * 0.5) / height) * 100}%`;
+  previewGlSlot.style.width = `${(stageDrawSize / width) * 100}%`;
+  previewGlSlot.style.height = `${(stageDrawSize / height) * 100}%`;
+
+  // Position soft GPU-composited floor contact shadow
+  const shadowStrength = effectiveBg === 'green' ? 0 : (state.shadow ?? 35) / 100;
+  if (shadowStrength > 0.02) {
+    previewShadow.style.display = 'block';
+    previewShadow.style.left = `${(cx / width) * 100}%`;
+    previewShadow.style.top = `${((cy + drawHeight * 0.45) / height) * 100}%`;
+    previewShadow.style.width = `${((drawHeight * 0.84) / width) * 100}%`;
+    previewShadow.style.height = `${((drawHeight * 0.22) / height) * 100}%`;
+    previewShadow.style.background = `radial-gradient(ellipse at center, rgba(6, 18, 24, ${(0.42 * shadowStrength).toFixed(2)}) 8%, rgba(6, 18, 24, ${(0.18 * shadowStrength).toFixed(2)}) 65%, rgba(6, 18, 24, 0) 100%)`;
+  } else {
+    previewShadow.style.display = 'none';
+  }
+
+  // Size transparent 2D overlay canvas (only redrawn when overlays/subtitles actually change)
+  if (overlayCanvas.width !== previewWidth || overlayCanvas.height !== previewHeight) {
+    overlayCanvas.width = previewWidth;
+    overlayCanvas.height = previewHeight;
+  }
+  lastOverlayKey = ''; // force overlay redraw on next tick
+
+  // Keep WebGL backing buffer crisp for live preview without resizing during animation ticks
+  if (stage3d && !isExporting) {
+    const previewStageDrawSize = stageDrawSize * scale;
+    stage3d.ensureResolutionForHeight(previewStageDrawSize, false);
+  }
+
   $('metaRes').textContent = `${width} × ${height}${isCropped ? ' (crop)' : ''}`;
+}
+
+function updateOverlayIfNeeded(activeSegment, isCropped) {
+  const segText = state.subs && activeSegment?.text ? activeSegment.text : '';
+  const key = [
+    previewWidth,
+    previewHeight,
+    isCropped ? 1 : 0,
+    state.mascotOnly ? 1 : 0,
+    state.bg,
+    state.brandBadge ? 1 : 0,
+    state.creditsEnabled ? (state.creditsText || '').trim() : '',
+    segText,
+    segText ? `${state.subPos}|${state.subColor}|${state.subSize}|${state.subBgOpacity}` : '',
+  ].join('\u0001');
+
+  if (key === lastOverlayKey) return;
+  lastOverlayKey = key;
+  drawOverlaysOnly(overlayCtx, previewWidth, previewHeight, state, activeSegment, isCropped);
 }
 
 function syncControlsFromState() {
@@ -196,8 +261,8 @@ function syncControlsFromState() {
   $('subSizeVal').textContent = `${state.subSize} %`;
   $('subBgOpacityVal').textContent = `${state.subBgOpacity} %`;
 
-  syncCanvasDimensions();
   if (stage3d) stage3d.setQuality(state.quality3d);
+  syncPreviewLayout();
 }
 
 function getFrameInputs(tSec, dt, isLiveDemo = false) {
@@ -207,7 +272,6 @@ function getFrameInputs(tSec, dt, isLiveDemo = false) {
 
   if (isLiveDemo) {
     const amp = (0.18 + 0.56 * Math.pow(Math.sin(tSec * 5.2), 2)) * (state.sens / 100);
-    // Cycle through demo vowels & consonants so teachers see all 8 visemes!
     const demoSeq = ['a', 'e', 'i', 'o', 'u', 'm', 'f', 'a', 'e', 'o'];
     letter = amp > 0.22 ? demoSeq[Math.floor(tSec * 3.2) % demoSeq.length] : '';
     feat = { amp: Math.min(1, amp), z: 0.08, lowRatio: 0.35, midRatio: 0.4, highRatio: 0.25 };
@@ -248,12 +312,14 @@ function applyScript() {
   if (!text) {
     segments = [];
     phonemes = [];
+    lastOverlayKey = '';
     updateLockState();
     return;
   }
   const aligned = alignScriptToAudio(text, features, audioBuffer.duration);
   segments = aligned.segments;
   phonemes = aligned.phonemes;
+  lastOverlayKey = '';
   updateLockState();
   setStatus(t('stAligned', { n: segments.length }));
 }
@@ -290,6 +356,7 @@ function bindEvents() {
       audioEl.src = fileURL;
       segments = [];
       phonemes = [];
+      lastOverlayKey = '';
 
       if ($('script').value.trim()) {
         applyScript();
@@ -303,7 +370,7 @@ function bindEvents() {
     }
   });
 
-  // Whisper ASR (non-blocking Web Worker with progressive chunks & instant Cancel)
+  // Whisper ASR (WebGPU-first in Web Worker + WASM fallback + live elapsed timer + instant Cancel)
   $('asr').addEventListener('click', async () => {
     if (!audioBuffer || isExporting || isTranscribing) return;
     const myLoad = loadId;
@@ -312,22 +379,56 @@ function bindEvents() {
     $('progress').value = 0;
     updateLockState();
 
+    const startedAt = performance.now();
+    let currentStage = 'loading';
+    let currentBackend = 'Whisper';
+    let currentPct = 0;
+    let currentChunk = 1;
+    let totalChunks = 1;
+
+    const renderWhisperStatus = () => {
+      const elapsed = Math.max(0, Math.round((performance.now() - startedAt) / 1000));
+      if (currentStage === 'loading') {
+        setStatus(`${t('stWhisperLoading')} (${currentBackend} · ${elapsed} s)`);
+      } else if (currentStage === 'downloading') {
+        setStatus(`${t('stWhisperProgress', { pct: currentPct })} (${currentBackend} · ${elapsed} s)`);
+      } else {
+        setStatus(
+          `${t('stWhisperChunk', { i: currentChunk, total: totalChunks, pct: currentPct })} [${currentBackend} · ${elapsed} s]`
+        );
+      }
+    };
+
+    renderWhisperStatus();
+    const timerId = setInterval(() => {
+      if (isTranscribing && myLoad === loadId) renderWhisperStatus();
+    }, 1000);
+
     try {
       const res = await transcribeWithWhisper(
         audioBuffer,
         $('lang').value,
         (p) => {
           if (myLoad !== loadId) return;
+          if (p.backend) currentBackend = p.backend;
           if (p.stage === 'loading') {
-            setStatus(t('stWhisperLoading'));
+            currentStage = 'loading';
           } else if (p.stage === 'downloading') {
-            $('progress').value = (p.progress || 0) / 100;
-            setStatus(t('stWhisperProgress', { pct: p.progress }));
+            currentStage = 'downloading';
+            currentPct = p.progress || 0;
+            $('progress').value = currentPct / 100;
           } else if (p.stage === 'transcribing') {
-            $('progress').value = (p.progress || 0) / 100;
-            setStatus(t('stWhisperChunk', { i: p.chunkIndex || 1, total: p.totalChunks || 1, pct: p.progress || 0 }));
+            currentStage = 'transcribing';
+            currentChunk = p.chunkIndex || 1;
+            totalChunks = p.totalChunks || 1;
+            currentPct = p.progress || 0;
+            $('progress').value = currentPct / 100;
           } else if (p.stage === 'partial') {
-            $('progress').value = (p.progress || 0) / 100;
+            currentStage = 'transcribing';
+            currentChunk = p.chunkIndex || currentChunk;
+            totalChunks = p.totalChunks || totalChunks;
+            currentPct = p.progress || 0;
+            $('progress').value = currentPct / 100;
             if (p.text) {
               $('script').value = p.text;
               state.script = p.text;
@@ -335,20 +436,23 @@ function bindEvents() {
             if (p.segments?.length) {
               segments = p.segments;
               phonemes = buildPhonemesFromSegments(segments);
+              lastOverlayKey = '';
             }
-            setStatus(t('stWhisperChunk', { i: p.chunkIndex, total: p.totalChunks, pct: p.progress }));
           }
+          renderWhisperStatus();
         },
         asrAbortController.signal
       );
       if (myLoad !== loadId) return;
+      const totalSec = ((performance.now() - startedAt) / 1000).toFixed(1);
       $('script').value = res.text;
       state.script = res.text;
       savePreferences(state);
       if (res.segments.length) {
         segments = res.segments;
         phonemes = buildPhonemesFromSegments(segments);
-        setStatus(t('stWhisperDone', { n: segments.length }));
+        lastOverlayKey = '';
+        setStatus(`${t('stWhisperDone', { n: segments.length })} (${res.backend || currentBackend} · ${totalSec} s)`);
       } else {
         applyScript();
       }
@@ -360,6 +464,7 @@ function bindEvents() {
         setStatus(t('stWhisperErr', { err: err.message }));
       }
     } finally {
+      clearInterval(timerId);
       if (myLoad === loadId) {
         isTranscribing = false;
         asrAbortController = null;
@@ -616,6 +721,7 @@ function bindEvents() {
     } finally {
       isExporting = false;
       exportAbortController = null;
+      syncPreviewLayout();
       updateLockState();
     }
   });
@@ -626,15 +732,21 @@ function bindEvents() {
   });
 }
 
-// Live preview render loop (paused during offline export so GPU isn't contested)
+// Direct-DOM WebGL live preview loop: locked 60 fps (zero ctx2d.drawImage GPU readback!)
 let lastRaf = performance.now();
+let lastRenderMs = 0;
 let fpsAcc = 0;
 let fpsFrames = 0;
 let fpsDisplay = 60;
+let lastMoodShown = '';
 
 function tick(now) {
   requestAnimationFrame(tick);
   if (!stage3d || isExporting || document.hidden) return;
+
+  // During Whisper transcription, yield GPU/CPU to the worker (~15fps preview) so transcription finishes fast
+  if (isTranscribing && now - lastRenderMs < 65) return;
+  lastRenderMs = now;
 
   const dt = Math.min(0.08, Math.max(0.001, (now - lastRaf) / 1000));
   lastRaf = now;
@@ -652,19 +764,16 @@ function tick(now) {
   const { rigParams, activeSegment, mood } = getFrameInputs(tSec, dt, isLiveDemo);
   const { isCropped } = resolveOutputDimensions(state);
 
-  compositeFrame({
-    ctx: ctx2d,
-    width: previewWidth,
-    height: previewHeight,
-    stage3d,
-    rigParams,
-    state,
-    activeSegment,
-    isCropped,
-    isExport: false,
-  });
+  // Render directly into the live DOM-mounted WebGL canvas (zero 2D copy!)
+  stage3d.renderFrame(rigParams);
 
-  $('metaMood').textContent = mood;
+  // Redraw transparent 2D overlay canvas ONLY when subtitle/badge/credits actually change
+  updateOverlayIfNeeded(activeSegment, isCropped);
+
+  if (mood !== lastMoodShown) {
+    lastMoodShown = mood;
+    $('metaMood').textContent = mood;
+  }
   if (audioBuffer && !isExporting && !isTranscribing) {
     $('progress').value = (audioEl.currentTime || 0) / Math.max(0.01, audioBuffer.duration);
   }
@@ -672,9 +781,20 @@ function tick(now) {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // ignore SW registration failure in restricted environments
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded && !isExporting && !isTranscribing) {
+        reloaded = true;
+        location.reload();
+      }
     });
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {
+        // ignore SW registration failure in restricted environments
+      });
   }
 }
 
@@ -682,6 +802,8 @@ function bootstrap() {
   setLanguage(state.uiLang);
   try {
     stage3d = new MascotStage3D(state.quality3d);
+    // Mount WebGL canvas directly in the DOM for zero-readback 60 fps live compositing!
+    previewGlSlot.replaceChildren(stage3d.canvas);
   } catch (err) {
     setStatus(err.message);
     return;
@@ -695,6 +817,7 @@ function bootstrap() {
 
   // Expose lightweight debug/test handle for automated verification
   window.__xStudio = {
+    version: '3.2.0',
     getState: () => ({ ...state }),
     setQuality: (q) => {
       state.quality3d = q;

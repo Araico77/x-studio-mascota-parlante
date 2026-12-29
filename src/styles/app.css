@@ -319,10 +319,49 @@ details.sub-group[open] > summary::before {
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--border);
-  background: #14252e;
+  background: #0d1a21;
+  display: flex;
+  justify-content: center;
+  align-items: center;
 }
 
-.canvas-wrap.alpha-grid {
+.preview-stage {
+  --ar: 1.7778;
+  position: relative;
+  width: min(100%, calc(62vh * var(--ar)));
+  aspect-ratio: var(--ar);
+  overflow: hidden;
+  contain: layout style paint;
+}
+
+.preview-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.preview-bg.bg-dark {
+  background: radial-gradient(circle at 23% 58%, #20444c 0%, #182630 72%);
+}
+
+.preview-bg.bg-light {
+  background: radial-gradient(circle at 23% 58%, #ddf3f1 0%, #f6f8f8 72%);
+}
+
+.preview-bg.bg-slate {
+  background-color: #10242e;
+  background-image:
+    linear-gradient(rgba(43, 196, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(43, 196, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(135deg, #10242e 0%, #173642 55%, #0d1b23 100%);
+  background-size: 7.14% 7.14%, 7.14% 7.14%, 100% 100%;
+}
+
+.preview-bg.bg-green {
+  background: #00ff00;
+}
+
+.preview-bg.bg-alpha {
   background-color: #16262f;
   background-image:
     linear-gradient(45deg, #213742 25%, transparent 25%),
@@ -333,12 +372,31 @@ details.sub-group[open] > summary::before {
   background-position: 0 0, 0 12px, 12px -12px, -12px 0;
 }
 
-#canvas {
+.preview-shadow {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.preview-gl-slot {
+  position: absolute;
+  pointer-events: none;
+}
+
+.preview-gl-slot > canvas {
   width: 100%;
-  max-height: 62vh;
-  object-fit: contain;
+  height: 100%;
   display: block;
-  margin: 0 auto;
+}
+
+.preview-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
 }
 
 .preview-meta {

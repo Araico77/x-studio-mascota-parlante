@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-version="3.2.0">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -279,7 +279,12 @@
       <h2 id="h-preview" data-i18n="secPreview">5 · Vista previa 3D y exportación</h2>
 
       <div id="canvasWrap" class="canvas-wrap">
-        <canvas id="canvas" width="1920" height="1080" role="img" aria-label="Vista previa animada de la mascota 3D"></canvas>
+        <div id="previewStage" class="preview-stage" role="img" aria-label="Vista previa animada de la mascota 3D">
+          <div id="previewBg" class="preview-bg bg-dark" aria-hidden="true"></div>
+          <div id="previewShadow" class="preview-shadow" aria-hidden="true"></div>
+          <div id="previewGlSlot" class="preview-gl-slot" aria-hidden="true"></div>
+          <canvas id="overlayCanvas" class="preview-overlay" width="960" height="540" aria-hidden="true"></canvas>
+        </div>
       </div>
       <div class="preview-meta">
         <span id="metaRes">1920 × 1080</span>
@@ -335,6 +340,6 @@
     </section>
   </main>
 
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/main.js?v=320"></script>
 </body>
 </html>
