@@ -6,6 +6,7 @@ import {
   createMascotOutlineGeometry,
   sampleMascotNormal,
   sampleMascotZ,
+  sampleMascotZFast,
 } from './mascotGeometry.js';
 
 const PX_TO_UNIT = 2 / ORIGINAL_HEIGHT; // height 263px -> 2.0 3D units
@@ -60,27 +61,29 @@ class Mouth3D {
   constructor(bodyMaterial, inkMaterial, tongueMaterial, maxDepth) {
     this.group = new THREE.Group();
     this.maxDepth = maxDepth;
-    this.segs = 44; // perimeter segments
+    this.segs = 32; // smooth perimeter with low vertex upload cost
+    this._lastKey = null;
 
     const [mx, my] = pxTo3D(LANDMARKS.mouth.px, LANDMARKS.mouth.py);
     this.baseX = mx;
     this.baseY = my;
 
-    // 1. Dark recessed mouth cavity mesh (conforms to mascot surface and bows gently inward)
-    const cavityVerts = (this.segs + 1) * 2 + 1; // outer ring + inner ring + center
+    // 1. Dark recessed mouth cavity mesh (conforms to mascot surface)
+    const cavityVerts = (this.segs + 1) * 2 + 1;
     this.cavityPos = new Float32Array(cavityVerts * 3);
+    const cavityNorms = new Float32Array(cavityVerts * 3);
+    for (let i = 0; i < cavityVerts; i++) cavityNorms[i * 3 + 2] = 1;
     const cavityIdx = [];
     const innerOffset = this.segs + 1;
     const centerIdx = (this.segs + 1) * 2;
     for (let i = 0; i < this.segs; i++) {
-      // outer -> inner ring (CCW facing +Z)
       cavityIdx.push(i, i + 1, innerOffset + i);
       cavityIdx.push(i + 1, innerOffset + i + 1, innerOffset + i);
-      // inner ring -> center (CCW facing +Z)
       cavityIdx.push(innerOffset + i, innerOffset + i + 1, centerIdx);
     }
     this.cavityGeo = new THREE.BufferGeometry();
     this.cavityGeo.setAttribute('position', new THREE.BufferAttribute(this.cavityPos, 3));
+    this.cavityGeo.setAttribute('normal', new THREE.BufferAttribute(cavityNorms, 3));
     this.cavityGeo.setIndex(cavityIdx);
     this.cavityMesh = new THREE.Mesh(this.cavityGeo, inkMaterial);
     this.cavityMesh.renderOrder = 2;
@@ -89,30 +92,36 @@ class Mouth3D {
     // 2. Subtle volumetric turquoise lip rim cushion around the mouth opening
     const lipVerts = (this.segs + 1) * 2;
     this.lipPos = new Float32Array(lipVerts * 3);
+    const lipNorms = new Float32Array(lipVerts * 3);
+    for (let i = 0; i < lipVerts; i++) lipNorms[i * 3 + 2] = 1;
     const lipIdx = [];
     const lipOuter = this.segs + 1;
     for (let i = 0; i < this.segs; i++) {
-      // inner -> outer lip ring (CCW facing +Z)
       lipIdx.push(i, lipOuter + i, i + 1);
       lipIdx.push(i + 1, lipOuter + i, lipOuter + i + 1);
     }
     this.lipGeo = new THREE.BufferGeometry();
     this.lipGeo.setAttribute('position', new THREE.BufferAttribute(this.lipPos, 3));
+    this.lipGeo.setAttribute('normal', new THREE.BufferAttribute(lipNorms, 3));
     this.lipGeo.setIndex(lipIdx);
     this.lipMesh = new THREE.Mesh(this.lipGeo, bodyMaterial);
     this.lipMesh.renderOrder = 1;
     this.group.add(this.lipMesh);
 
     // 3. Clipped rounded 3D coral-pink tongue inside the lower portion of the mouth cavity
-    const tSegs = 24;
+    const tSegs = 18;
     this.tSegs = tSegs;
-    this.tonguePos = new Float32Array((tSegs + 2) * 3);
+    const tongueVerts = tSegs + 2;
+    this.tonguePos = new Float32Array(tongueVerts * 3);
+    const tongueNorms = new Float32Array(tongueVerts * 3);
+    for (let i = 0; i < tongueVerts; i++) tongueNorms[i * 3 + 2] = 1;
     const tIdx = [];
     for (let i = 1; i <= tSegs; i++) {
       tIdx.push(0, i, i + 1);
     }
     this.tongueGeo = new THREE.BufferGeometry();
     this.tongueGeo.setAttribute('position', new THREE.BufferAttribute(this.tonguePos, 3));
+    this.tongueGeo.setAttribute('normal', new THREE.BufferAttribute(tongueNorms, 3));
     this.tongueGeo.setIndex(tIdx);
     this.tongueMesh = new THREE.Mesh(this.tongueGeo, tongueMaterial);
     this.tongueMesh.renderOrder = 3;
@@ -124,7 +133,7 @@ class Mouth3D {
       upperLift: 0,
       cornerLift: 0,
       puckerZ: 0,
-      tongueVisible: true,
+      tongueLift: 0,
     });
   }
 
@@ -186,6 +195,22 @@ class Mouth3D {
   updateShape({ halfW, depth, upperLift = 0, cornerLift = 0, puckerZ = 0, tongueLift = 0 }) {
     const safeHalfW = Math.max(4.5, halfW);
     const safeDepth = Math.max(1.8, depth);
+
+    // Dirty check: skip GPU buffer update when mouth is practically unchanged (e.g. pauses/idle)
+    const lp = this._lastKey;
+    if (
+      lp &&
+      Math.abs(lp[0] - safeHalfW) < 0.04 &&
+      Math.abs(lp[1] - safeDepth) < 0.04 &&
+      Math.abs(lp[2] - upperLift) < 0.04 &&
+      Math.abs(lp[3] - cornerLift) < 0.04 &&
+      Math.abs(lp[4] - puckerZ) < 0.001 &&
+      Math.abs(lp[5] - tongueLift) < 0.02
+    ) {
+      return;
+    }
+    this._lastKey = [safeHalfW, safeDepth, upperLift, cornerLift, puckerZ, tongueLift];
+
     const ptsPx = this._sampleMouthContour(safeHalfW, safeDepth, upperLift, cornerLift);
     const n = this.segs;
     const innerOffset = n + 1;
@@ -194,37 +219,34 @@ class Mouth3D {
     // Centroid in 3D XY
     const cx = this.baseX;
     const cy = this.baseY + (cornerLift * 0.25 - safeDepth * 0.42) * PX_TO_UNIT;
-    const cSurfZ = sampleMascotZ(cx, cy, this.maxDepth);
+    const cSurfZ = sampleMascotZFast(cx, cy, this.maxDepth);
 
-    // Build cavity & lip rim
+    // Build cavity & lip rim using O(1) Z-grid lookup
     const lipThickness = (2.6 + puckerZ * 45) * PX_TO_UNIT;
     for (let i = 0; i <= n; i++) {
       const [oxPx, oyPx] = ptsPx[i];
       const wx = this.baseX + oxPx * PX_TO_UNIT;
       const wy = this.baseY + oyPx * PX_TO_UNIT;
-      const surfZ = sampleMascotZ(wx, wy, this.maxDepth);
+      const surfZ = sampleMascotZFast(wx, wy, this.maxDepth);
 
-      // Outer rim of dark cavity sits cleanly above mascot front surface (with subtle pucker forward on O/U)
       const rimZ = surfZ + 0.014 + puckerZ * 0.45;
       this.cavityPos[i * 3] = wx;
       this.cavityPos[i * 3 + 1] = wy;
       this.cavityPos[i * 3 + 2] = rimZ;
 
-      // Inner recessed ring curves slightly inward for 3D depth while staying cleanly proud of body
       const ix = mix(wx, cx, 0.48);
       const iy = mix(wy, cy, 0.48);
-      const iSurfZ = sampleMascotZ(ix, iy, this.maxDepth);
+      const iSurfZ = sampleMascotZFast(ix, iy, this.maxDepth);
       this.cavityPos[(innerOffset + i) * 3] = ix;
       this.cavityPos[(innerOffset + i) * 3 + 1] = iy;
       this.cavityPos[(innerOffset + i) * 3 + 2] = iSurfZ + 0.0125 + puckerZ * 0.25;
 
-      // Lip cushion ring (expands slightly outward from rim and raises softly in Z)
       const dx = wx - cx;
       const dy = wy - cy;
       const dl = Math.hypot(dx, dy) || 1;
       const lx = wx + (dx / dl) * lipThickness;
       const ly = wy + (dy / dl) * lipThickness;
-      const lSurfZ = sampleMascotZ(lx, ly, this.maxDepth);
+      const lSurfZ = sampleMascotZFast(lx, ly, this.maxDepth);
 
       this.lipPos[i * 3] = wx;
       this.lipPos[i * 3 + 1] = wy;
@@ -238,16 +260,12 @@ class Mouth3D {
     this.cavityPos[centerIdx * 3 + 1] = cy;
     this.cavityPos[centerIdx * 3 + 2] = cSurfZ + 0.0115;
     this.cavityGeo.attributes.position.needsUpdate = true;
-    this.cavityGeo.computeVertexNormals();
-
     this.lipGeo.attributes.position.needsUpdate = true;
-    this.lipGeo.computeVertexNormals();
 
     // Rounded coral-pink 3D tongue strictly contained inside bottom arc of mouth cavity
     const showTongue = safeDepth > 5.8 && tongueLift > -0.25;
     this.tongueMesh.visible = showTongue;
     if (showTongue) {
-      // Match original: ellipse at (cx, cy + depth*0.92), rx = halfW*0.52, ry = depth*0.30, clipped inside mouth!
       const tHalfW = safeHalfW * 0.48;
       const tBotY = -safeDepth * 0.93;
       const tTopY = Math.min(-safeDepth * 0.42 + tongueLift * 3.0, -1.2);
@@ -256,7 +274,7 @@ class Mouth3D {
 
       const tcx = this.baseX;
       const tcy = this.baseY + tCenterY * PX_TO_UNIT;
-      const tcz = sampleMascotZ(tcx, tcy, this.maxDepth) + 0.021 + puckerZ * 0.25;
+      const tcz = sampleMascotZFast(tcx, tcy, this.maxDepth) + 0.021 + puckerZ * 0.25;
       this.tonguePos[0] = tcx;
       this.tonguePos[1] = tcy;
       this.tonguePos[2] = tcz;
@@ -265,20 +283,18 @@ class Mouth3D {
         const ang = (i / this.tSegs) * Math.PI * 2;
         const px = Math.cos(ang) * tHalfW;
         let py = tCenterY + Math.sin(ang) * tRy;
-        // Clamp bottom edge smoothly inside the mouth's parabolic lower lip curve
         const normX = clamp(Math.abs(px) / safeHalfW, 0, 0.96);
         const mouthFloorY = -safeDepth * Math.pow(1 - normX * normX, 0.62) + 1.1;
         if (py < mouthFloorY) py = mouthFloorY;
 
         const wx = this.baseX + px * PX_TO_UNIT;
         const wy = this.baseY + py * PX_TO_UNIT;
-        const wz = sampleMascotZ(wx, wy, this.maxDepth) + 0.0175 + puckerZ * 0.2;
+        const wz = sampleMascotZFast(wx, wy, this.maxDepth) + 0.0175 + puckerZ * 0.2;
         this.tonguePos[(i + 1) * 3] = wx;
         this.tonguePos[(i + 1) * 3 + 1] = wy;
         this.tonguePos[(i + 1) * 3 + 2] = wz;
       }
       this.tongueGeo.attributes.position.needsUpdate = true;
-      this.tongueGeo.computeVertexNormals();
     }
   }
 
@@ -371,9 +387,9 @@ export class MascotRig {
   }
 
   _qualityParams(quality) {
-    if (quality === 'low') return { ringCount: 13, contourStride: 2 };
-    if (quality === 'high') return { ringCount: 28, contourStride: 1 };
-    return { ringCount: 20, contourStride: 1 };
+    if (quality === 'low') return { ringCount: 11, contourStride: 2 };
+    if (quality === 'high') return { ringCount: 24, contourStride: 1 };
+    return { ringCount: 16, contourStride: 1 };
   }
 
   _buildBody(quality) {

@@ -119,6 +119,8 @@ export default {
   stWhisperLoading: 'Loading multilingual Whisper in browser…',
   stWhisperProgress: 'Downloading Whisper model: {pct}%',
   stWhisperRunning: 'Transcribing locally…',
+  stWhisperChunk: 'Transcribing chunk {i} / {total} ({pct}%) in background… (cancel anytime)',
+  stWhisperCanceled: 'Transcription canceled.',
   stWhisperDone: 'Transcription ready ({n} segments). Edit script and click Apply script if needed.',
   stWhisperErr: 'Transcription failed: {err}\nYou can paste your script manually and click Apply script.',
   stExportStart: 'Starting export ({engine})…',

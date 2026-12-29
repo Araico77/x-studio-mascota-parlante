@@ -19,7 +19,7 @@ export class MascotStage3D {
         alpha: true,
         antialias: quality !== 'low',
         premultipliedAlpha: false,
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         powerPreference: 'high-performance',
       });
     } catch (err) {
@@ -77,7 +77,7 @@ export class MascotStage3D {
 
   setQuality(quality) {
     this.quality = quality;
-    const targetRes = quality === 'low' ? 480 : quality === 'high' ? 1024 : 720;
+    const targetRes = quality === 'low' ? 384 : quality === 'high' ? 768 : 512;
     this.size = targetRes;
     this.renderer.setPixelRatio(1); // explicit pixel buffer control for consistent Chromebook 30-60fps
     this.renderer.setSize(targetRes, targetRes, false);
@@ -86,11 +86,15 @@ export class MascotStage3D {
 
   /**
    * Ensure render buffer is sharp enough for the requested destination pixel height.
+   * Uses a lean cap during live preview and full cap during high-res export.
    */
-  ensureResolutionForHeight(pixelHeight) {
-    const cap = this.quality === 'low' ? 540 : this.quality === 'high' ? 1280 : 860;
-    const desired = Math.min(cap, Math.max(360, Math.ceil(pixelHeight * 1.25)));
-    if (Math.abs(desired - this.size) > 96) {
+  ensureResolutionForHeight(pixelHeight, isExport = false) {
+    const cap = isExport
+      ? this.quality === 'low' ? 540 : this.quality === 'high' ? 1280 : 900
+      : this.quality === 'low' ? 384 : this.quality === 'high' ? 720 : 512;
+    const mult = isExport ? 1.2 : 1.05;
+    const desired = Math.min(cap, Math.max(288, Math.ceil((pixelHeight * mult) / 32) * 32));
+    if (Math.abs(desired - this.size) >= 64) {
       this.size = desired;
       this.renderer.setSize(desired, desired, false);
     }

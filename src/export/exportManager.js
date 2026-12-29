@@ -60,6 +60,7 @@ export async function runExport({
       state,
       activeSegment,
       isCropped,
+      isExport: true,
     });
   };
 

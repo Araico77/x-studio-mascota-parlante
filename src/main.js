@@ -44,7 +44,11 @@ let fileURL = null;
 let downloadURLs = [];
 let loadId = 0;
 let isExporting = false;
+let isTranscribing = false;
 let exportAbortController = null;
+let asrAbortController = null;
+let previewWidth = 960;
+let previewHeight = 540;
 
 // WCAG prefers-reduced-motion live query
 const reducedMotionMQ = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -108,10 +112,13 @@ function updateLockState() {
     'saveProject', 'loadProjectBtn', 'resetPrefs', 'play', 'export',
     'exportQuality', 'exportFps', 'format', 'uiLang',
   ];
+  const busy = isExporting || isTranscribing;
   for (const id of allIds) {
     const el = $(id);
     if (!el) continue;
     if (isExporting) {
+      el.disabled = true;
+    } else if (isTranscribing && ['file', 'lang', 'asr', 'export'].includes(id)) {
       el.disabled = true;
     } else if (['asr', 'align', 'play', 'export'].includes(id)) {
       el.disabled = !hasAudio;
@@ -121,15 +128,22 @@ function updateLockState() {
       el.disabled = false;
     }
   }
-  $('stop').disabled = !isExporting;
+  $('stop').disabled = !busy;
   audioEl.controls = !isExporting;
 }
 
 function syncCanvasDimensions() {
   const { width, height, isCropped } = resolveOutputDimensions(state);
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
+  // Keep live preview backing buffer lean (max 960px longest side) for silky 60fps on laptops/Chromebooks;
+  // video export always renders at the full target resolution (e.g. 1920x1080).
+  const maxPreviewSide = state.quality3d === 'low' ? 640 : state.quality3d === 'high' ? 1120 : 960;
+  const scale = Math.min(1, maxPreviewSide / Math.max(width, height));
+  previewWidth = Math.max(160, Math.round((width * scale) / 2) * 2);
+  previewHeight = Math.max(160, Math.round((height * scale) / 2) * 2);
+
+  if (canvas.width !== previewWidth || canvas.height !== previewHeight) {
+    canvas.width = previewWidth;
+    canvas.height = previewHeight;
   }
   const effectiveBg = state.mascotOnly ? 'alpha' : state.bg;
   canvasWrap.classList.toggle('alpha-grid', effectiveBg === 'alpha');
@@ -289,18 +303,44 @@ function bindEvents() {
     }
   });
 
-  // Whisper ASR
+  // Whisper ASR (non-blocking Web Worker with progressive chunks & instant Cancel)
   $('asr').addEventListener('click', async () => {
-    if (!audioBuffer || isExporting) return;
+    if (!audioBuffer || isExporting || isTranscribing) return;
     const myLoad = loadId;
-    $('asr').disabled = true;
+    isTranscribing = true;
+    asrAbortController = new AbortController();
+    $('progress').value = 0;
+    updateLockState();
+
     try {
-      const res = await transcribeWithWhisper(audioBuffer, $('lang').value, (p) => {
-        if (myLoad !== loadId) return;
-        if (p.stage === 'loading') setStatus(t('stWhisperLoading'));
-        else if (p.stage === 'downloading') setStatus(t('stWhisperProgress', { pct: p.progress }));
-        else if (p.stage === 'transcribing') setStatus(t('stWhisperRunning'));
-      });
+      const res = await transcribeWithWhisper(
+        audioBuffer,
+        $('lang').value,
+        (p) => {
+          if (myLoad !== loadId) return;
+          if (p.stage === 'loading') {
+            setStatus(t('stWhisperLoading'));
+          } else if (p.stage === 'downloading') {
+            $('progress').value = (p.progress || 0) / 100;
+            setStatus(t('stWhisperProgress', { pct: p.progress }));
+          } else if (p.stage === 'transcribing') {
+            $('progress').value = (p.progress || 0) / 100;
+            setStatus(t('stWhisperChunk', { i: p.chunkIndex || 1, total: p.totalChunks || 1, pct: p.progress || 0 }));
+          } else if (p.stage === 'partial') {
+            $('progress').value = (p.progress || 0) / 100;
+            if (p.text) {
+              $('script').value = p.text;
+              state.script = p.text;
+            }
+            if (p.segments?.length) {
+              segments = p.segments;
+              phonemes = buildPhonemesFromSegments(segments);
+            }
+            setStatus(t('stWhisperChunk', { i: p.chunkIndex, total: p.totalChunks, pct: p.progress }));
+          }
+        },
+        asrAbortController.signal
+      );
       if (myLoad !== loadId) return;
       $('script').value = res.text;
       state.script = res.text;
@@ -312,10 +352,19 @@ function bindEvents() {
       } else {
         applyScript();
       }
+      $('progress').value = 1;
     } catch (err) {
-      setStatus(t('stWhisperErr', { err: err.message }));
+      if (err?.name === 'AbortError') {
+        setStatus(t('stWhisperCanceled'));
+      } else {
+        setStatus(t('stWhisperErr', { err: err.message }));
+      }
     } finally {
-      if (myLoad === loadId) updateLockState();
+      if (myLoad === loadId) {
+        isTranscribing = false;
+        asrAbortController = null;
+        updateLockState();
+      }
     }
   });
 
@@ -573,6 +622,7 @@ function bindEvents() {
 
   $('stop').addEventListener('click', () => {
     exportAbortController?.abort();
+    asrAbortController?.abort();
   });
 }
 
@@ -584,7 +634,7 @@ let fpsDisplay = 60;
 
 function tick(now) {
   requestAnimationFrame(tick);
-  if (!stage3d || isExporting) return;
+  if (!stage3d || isExporting || document.hidden) return;
 
   const dt = Math.min(0.08, Math.max(0.001, (now - lastRaf) / 1000));
   lastRaf = now;
@@ -600,21 +650,22 @@ function tick(now) {
   const isLiveDemo = state.demo && audioEl.paused;
   const tSec = isLiveDemo ? now / 1000 : audioEl.currentTime || 0;
   const { rigParams, activeSegment, mood } = getFrameInputs(tSec, dt, isLiveDemo);
-  const { width, height, isCropped } = resolveOutputDimensions(state);
+  const { isCropped } = resolveOutputDimensions(state);
 
   compositeFrame({
     ctx: ctx2d,
-    width,
-    height,
+    width: previewWidth,
+    height: previewHeight,
     stage3d,
     rigParams,
     state,
     activeSegment,
     isCropped,
+    isExport: false,
   });
 
   $('metaMood').textContent = mood;
-  if (audioBuffer && !isExporting) {
+  if (audioBuffer && !isExporting && !isTranscribing) {
     $('progress').value = (audioEl.currentTime || 0) / Math.max(0.01, audioBuffer.duration);
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xstudio-mascota3d-v3.0.0';
+const CACHE_NAME = 'xstudio-mascota3d-v3.1.1';
 
 const CORE_ASSETS = [
   './',
@@ -20,6 +20,7 @@ const CORE_ASSETS = [
   './src/audio/visemeEngine.js',
   './src/audio/scriptAligner.js',
   './src/audio/whisperWorker.js',
+  './src/audio/whisper.worker.js',
   './src/export/compositor.js',
   './src/export/pngZipExporter.js',
   './src/export/webcodecsExporter.js',
@@ -55,16 +56,34 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Let external CDN models (Whisper / ffmpeg) stream normally
 
+  const isImmutableVendor = url.pathname.includes('/assets/vendor/') || url.pathname.includes('/assets/icons/');
+  if (isImmutableVendor) {
+    // Cache-first for heavy vendored libraries & icons
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-first with offline cache fallback for app HTML/CSS/JS so updates apply immediately
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
+    fetch(req)
+      .then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, clone));
         }
         return res;
-      });
-    })
+      })
+      .catch(() => caches.match(req))
   );
 });

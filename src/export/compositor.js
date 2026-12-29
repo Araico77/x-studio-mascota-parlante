@@ -53,11 +53,66 @@ export function resolveOutputDimensions(state) {
   return { width: W, height: H, isCropped: false };
 }
 
+// Cached background offscreen canvas so gradients & grid lines are never recomputed 60x/sec
+let bgCacheCanvas = null;
+let bgCacheKey = '';
+
+function getCachedBackground(bg, width, height) {
+  const key = `${bg}_${width}x${height}`;
+  if (bgCacheCanvas && bgCacheKey === key) return bgCacheCanvas;
+  if (!bgCacheCanvas) bgCacheCanvas = document.createElement('canvas');
+  bgCacheCanvas.width = width;
+  bgCacheCanvas.height = height;
+  const bctx = bgCacheCanvas.getContext('2d');
+  bctx.clearRect(0, 0, width, height);
+
+  if (bg === 'green') {
+    bctx.fillStyle = '#00FF00';
+    bctx.fillRect(0, 0, width, height);
+  } else if (bg === 'dark') {
+    const r = bctx.createRadialGradient(width * 0.23, height * 0.58, 0, width * 0.23, height * 0.58, width * 0.72);
+    r.addColorStop(0, '#20444c');
+    r.addColorStop(1, '#182630');
+    bctx.fillStyle = r;
+    bctx.fillRect(0, 0, width, height);
+  } else if (bg === 'light') {
+    const r = bctx.createRadialGradient(width * 0.23, height * 0.58, 0, width * 0.23, height * 0.58, width * 0.72);
+    r.addColorStop(0, '#ddf3f1');
+    r.addColorStop(1, '#f6f8f8');
+    bctx.fillStyle = r;
+    bctx.fillRect(0, 0, width, height);
+  } else if (bg === 'slate') {
+    const r = bctx.createLinearGradient(0, 0, width, height);
+    r.addColorStop(0, '#10242e');
+    r.addColorStop(0.55, '#173642');
+    r.addColorStop(1, '#0d1b23');
+    bctx.fillStyle = r;
+    bctx.fillRect(0, 0, width, height);
+    bctx.strokeStyle = 'rgba(43, 196, 184, 0.06)';
+    bctx.lineWidth = Math.max(1, width * 0.001);
+    const step = Math.round(height / 14);
+    for (let x = step; x < width; x += step) {
+      bctx.beginPath();
+      bctx.moveTo(x, 0);
+      bctx.lineTo(x, height);
+      bctx.stroke();
+    }
+    for (let y = step; y < height; y += step) {
+      bctx.beginPath();
+      bctx.moveTo(0, y);
+      bctx.lineTo(width, y);
+      bctx.stroke();
+    }
+  }
+  bgCacheKey = key;
+  return bgCacheCanvas;
+}
+
 /**
  * Composite a single frame onto a target 2D canvas context:
- * background (dark / light / slate / #00FF00 chroma / transparent alpha) ->
- * optional eXeLearning brand watermark -> 3D mascot with drop shadow & PiP placement ->
- * optional customizable subtitles & credits bar.
+ * cached background (dark / light / slate / #00FF00 chroma / transparent alpha) ->
+ * fast soft drop-shadow -> 3D mascot with PiP placement ->
+ * optional customizable subtitles & eXeLearning badge/credits.
  */
 export function compositeFrame({
   ctx,
@@ -68,60 +123,21 @@ export function compositeFrame({
   state,
   activeSegment,
   isCropped = false,
+  isExport = false,
 }) {
   const bg = state.mascotOnly ? 'alpha' : state.bg;
   ctx.save();
   ctx.clearRect(0, 0, width, height);
 
-  // 1. Background layer
-  if (bg === 'green') {
-    // Exact keying chroma green (#00FF00), zero gradient, zero vignette
-    ctx.fillStyle = '#00FF00';
-    ctx.fillRect(0, 0, width, height);
-  } else if (bg === 'dark') {
-    const r = ctx.createRadialGradient(width * 0.23, height * 0.58, 0, width * 0.23, height * 0.58, width * 0.72);
-    r.addColorStop(0, '#20444c');
-    r.addColorStop(1, '#182630');
-    ctx.fillStyle = r;
-    ctx.fillRect(0, 0, width, height);
-  } else if (bg === 'light') {
-    const r = ctx.createRadialGradient(width * 0.23, height * 0.58, 0, width * 0.23, height * 0.58, width * 0.72);
-    r.addColorStop(0, '#ddf3f1');
-    r.addColorStop(1, '#f6f8f8');
-    ctx.fillStyle = r;
-    ctx.fillRect(0, 0, width, height);
-  } else if (bg === 'slate') {
-    const r = ctx.createLinearGradient(0, 0, width, height);
-    r.addColorStop(0, '#10242e');
-    r.addColorStop(0.55, '#173642');
-    r.addColorStop(1, '#0d1b23');
-    ctx.fillStyle = r;
-    ctx.fillRect(0, 0, width, height);
-    // Subtle educational grid pattern
-    ctx.strokeStyle = 'rgba(43, 196, 184, 0.06)';
-    ctx.lineWidth = Math.max(1, width * 0.001);
-    const step = Math.round(height / 14);
-    for (let x = step; x < width; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = step; y < height; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
+  // 1. Cached Background layer (1 fast blit instead of per-frame gradient & grid computation)
+  if (bg !== 'alpha') {
+    ctx.drawImage(getCachedBackground(bg, width, height), 0, 0);
   }
-  // bg === 'alpha' -> leave completely transparent!
 
   // 2. Render 3D mascot frame at crisp resolution
   const drawHeight = isCropped ? height * 0.92 : height * (state.scale / 100);
-  // Three.js camera z=5.15, fov=26deg => visible world height = 2 * 5.15 * tan(13deg) = 2.378, mascot world height = 2.0
-  // So mascot occupies (2.0 / 2.378) = 0.841 of stage3d.canvas height! Compensate so `drawHeight` matches exact 2D scale.
   const stageDrawSize = drawHeight / 0.841;
-  stage3d.ensureResolutionForHeight(stageDrawSize);
+  stage3d.ensureResolutionForHeight(stageDrawSize, isExport);
   const glCanvas = stage3d.renderFrame(rigParams);
 
   // Compute mascot center (cx, cy) based on PiP preset & margins
@@ -151,15 +167,28 @@ export function compositeFrame({
     }
   }
 
-  // Draw 3D mascot with optional clean drop shadow (skip shadow on green chroma to preserve crisp keying)
+  // Ultra-fast soft ambient contact shadow (ZERO ctx.shadowBlur GPU stall!)
   const shadowStrength = bg === 'green' ? 0 : (state.shadow ?? 35) / 100;
-  ctx.save();
   if (shadowStrength > 0.02) {
-    ctx.shadowColor = `rgba(6, 18, 24, ${(0.58 * shadowStrength).toFixed(2)})`;
-    ctx.shadowBlur = Math.round(drawHeight * 0.075 * shadowStrength);
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = Math.round(drawHeight * 0.028 * shadowStrength);
+    const shCx = cx;
+    const shCy = cy + drawHeight * 0.45;
+    const shRx = drawHeight * 0.42;
+    const shRy = drawHeight * 0.11;
+    ctx.save();
+    ctx.translate(shCx, shCy);
+    ctx.scale(1, shRy / shRx);
+    const sg = ctx.createRadialGradient(0, 0, shRx * 0.08, 0, 0, shRx);
+    sg.addColorStop(0, `rgba(6, 18, 24, ${(0.42 * shadowStrength).toFixed(2)})`);
+    sg.addColorStop(0.65, `rgba(6, 18, 24, ${(0.18 * shadowStrength).toFixed(2)})`);
+    sg.addColorStop(1, 'rgba(6, 18, 24, 0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(0, 0, shRx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
+
+  // Draw 3D mascot cleanly (no expensive 2D Gaussian shadowBlur filter!)
   ctx.drawImage(
     glCanvas,
     cx - stageDrawSize * 0.5,
@@ -167,7 +196,6 @@ export function compositeFrame({
     stageDrawSize,
     stageDrawSize
   );
-  ctx.restore();
 
   // 3. Optional eXeLearning brand badge / credits (skipped in mascotOnly / tightCrop)
   if (!state.mascotOnly && !isCropped) {

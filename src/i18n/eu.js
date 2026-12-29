@@ -119,6 +119,8 @@ export default {
   stWhisperLoading: 'Whisper eleaniztuna nabigatzailean kargatzen…',
   stWhisperProgress: 'Whisper modeloa deskargatzen: % {pct}',
   stWhisperRunning: 'Lokuzioa lokalean transkribatzen…',
+  stWhisperChunk: '{i} / {total} zatia transkribatzen (% {pct}) atzeko planoan…',
+  stWhisperCanceled: 'Transkripzioa bertan behera utzita.',
   stWhisperDone: 'Transkripzioa prest ({n} zati). Gidoia zuzendu eta berriro aplika dezakezu.',
   stWhisperErr: 'Ezin izan da transkribatu: {err}\nTestua eskuz itsatsi eta Aplikatu gidoia sakatu dezakezu.',
   stExportStart: 'Esportazioa hasten ({engine})…',

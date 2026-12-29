@@ -119,6 +119,8 @@ export default {
   stWhisperLoading: 'Cargando Whisper multilingüe en el navegador…',
   stWhisperProgress: 'Descargando modelo Whisper: {pct} %',
   stWhisperRunning: 'Transcribiendo locución localmente…',
+  stWhisperChunk: 'Transcribiendo tramo {i} / {total} ({pct} %) en segundo plano… (puedes cancelar)',
+  stWhisperCanceled: 'Transcripción cancelada.',
   stWhisperDone: 'Transcripción lista ({n} segmentos). Puedes editar el guion y aplicarlo de nuevo.',
   stWhisperErr: 'No se pudo transcribir: {err}\nPuedes pegar el texto manualmente y pulsar Aplicar guion.',
   stExportStart: 'Iniciando exportación ({engine})…',

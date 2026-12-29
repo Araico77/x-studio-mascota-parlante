@@ -119,6 +119,8 @@ export default {
   stWhisperLoading: 'Carregant Whisper multilingüe al navegador…',
   stWhisperProgress: 'Descarregant el model Whisper: {pct} %',
   stWhisperRunning: 'Transcrivint la locució localment…',
+  stWhisperChunk: 'Transcrivint tram {i} / {total} ({pct} %) en segon pla… (pots cancel·lar)',
+  stWhisperCanceled: 'Transcripció cancel·lada.',
   stWhisperDone: 'Transcripció llesta ({n} segments). Pots corregir el guió i aplicar-lo de nou.',
   stWhisperErr: 'No s’ha pogut transcriure: {err}\nPots enganxar el text manualment i prémer Aplica el guió.',
   stExportStart: 'Iniciant l’exportació ({engine})…',
